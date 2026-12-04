@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
 from pydantic import BaseModel, Field
@@ -7,6 +7,7 @@ from typing import List
 from app.database import get_db
 from app.models import PortfolioItem
 from app.auth import get_current_user
+from app.limiter import limiter, authenticated_user_key
 from app.services.market_service import get_all_market_data, SYMBOLS
 from app.services.portfolio_service import build_portfolio_report
 from app.services.news_summary_service import portfolio_sentiments
@@ -36,7 +37,8 @@ async def get_portfolio(current_user=Depends(get_current_user), db: AsyncSession
     return [{"symbol": item.symbol, "amount": item.amount} for item in items]
 
 @router.post("/", response_model=PortfolioResponse)
-async def set_portfolio_item(payload: PortfolioInput, current_user=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@limiter.limit("30/minute;300/hour", key_func=authenticated_user_key)
+async def set_portfolio_item(request: Request, payload: PortfolioInput, current_user=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     if payload.symbol not in SYMBOLS:
         raise HTTPException(status_code=400, detail="Desteklenmeyen varlık (symbol).")
     if payload.symbol == "BIST100" and payload.amount > 0:
@@ -71,7 +73,8 @@ async def set_portfolio_item(payload: PortfolioInput, current_user=Depends(get_c
     return {"symbol": payload.symbol, "amount": payload.amount}
 
 @router.delete("/{symbol}")
-async def remove_portfolio_item(symbol: str, current_user=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@limiter.limit("30/minute;300/hour", key_func=authenticated_user_key)
+async def remove_portfolio_item(request: Request, symbol: str = Path(max_length=50), current_user=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     stmt = delete(PortfolioItem).where(
         PortfolioItem.user_id == current_user.id,
         PortfolioItem.symbol == symbol

@@ -27,9 +27,17 @@ def get_password_hash(password: str):
 
 def verify_password(plain_password: str, hashed_password: str):
     try:
-        salt_hex, hash_hex = hashed_password.split(":")
+        if hashed_password.startswith("pbkdf2_sha256$"):
+            # Versioned format: readable now so a later release can start writing it safely.
+            _, rounds, salt_hex, hash_hex = hashed_password.split("$")
+            iterations = int(rounds)
+            if not 100000 <= iterations <= 1000000:
+                return False
+        else:
+            salt_hex, hash_hex = hashed_password.split(":")
+            iterations = 100000
         salt = bytes.fromhex(salt_hex)
-        pwd_hash = hashlib.pbkdf2_hmac('sha256', plain_password.encode('utf-8'), salt, 100000)
+        pwd_hash = hashlib.pbkdf2_hmac('sha256', plain_password.encode('utf-8'), salt, iterations)
         return hmac.compare_digest(pwd_hash.hex(), hash_hex)
     except Exception:
         return False

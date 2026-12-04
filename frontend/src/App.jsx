@@ -8,6 +8,16 @@ import CorrelationChart from './components/CorrelationChart'
 import ChatbotWidget from './components/ChatbotWidget'
 import PortfolioModal from './components/PortfolioModal'
 
+// News links come from external feeds: never render other schemes such as javascript:.
+const safeNewsUrl = (value) => {
+  try {
+    const url = new URL(value)
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function Dashboard() {
   const { user, watchlists, logout, addToWatchlist, removeFromWatchlist } = useContext(AuthContext)
 
@@ -470,7 +480,7 @@ function Dashboard() {
             </div>
           ) : (
             news.map((item) => (
-              <a href={item.url} target="_blank" rel="noreferrer" key={item.id} className={`news-card glass-panel border-${item.sentiment_label}`}>
+              <a href={safeNewsUrl(item.url)} target="_blank" rel="noopener noreferrer" key={item.id} className={`news-card glass-panel border-${item.sentiment_label}`}>
                 <div className="news-meta">
                   <span className="source-tag">{item.source.toUpperCase()}</span>
                   <span className="time-tag">{new Date(item.published_at).toLocaleTimeString('tr-TR')}</span>

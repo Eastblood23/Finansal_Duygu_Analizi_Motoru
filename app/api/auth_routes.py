@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from datetime import timedelta
 from pydantic import BaseModel, SecretStr, EmailStr, Field
 import asyncio
+import secrets
 from concurrent.futures import ThreadPoolExecutor
 
 # Bound CPU bursts independently of the default network I/O thread pool.
@@ -19,6 +20,9 @@ from app.models import User
 from app.limiter import limiter, authenticated_user_key
 from app.services.registration_service import begin_registration, consume_registration, require_sender
 from app.auth import get_password_hash, verify_password, create_access_token, get_current_user, credential_stamp, ACCESS_TOKEN_EXPIRE_MINUTES
+
+# Verified for unknown accounts so response time does not reveal whether an email exists.
+DUMMY_PASSWORD_HASH = get_password_hash(secrets.token_urlsafe(32))
 
 class PrivateValidationRoute(APIRoute):
     def get_route_handler(self):
@@ -110,10 +114,17 @@ def token_for(user):
 @router.post("/login", response_model=Token)
 @limiter.limit("10/minute;100/hour")
 async def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(User).where(func.lower(User.email) == form_data.username.strip().lower()).limit(1))
-    user = result.scalar_one_or_none()
+    username = form_data.username.strip().lower()
+    user = None
+    valid = False
+    if len(username) <= 255 and len(form_data.password) <= 1024:
+        result = await db.execute(select(User).where(func.lower(User.email) == username).limit(1))
+        user = result.scalar_one_or_none()
+        valid = await asyncio.get_running_loop().run_in_executor(
+            password_pool, verify_password, form_data.password,
+            user.hashed_password if user else DUMMY_PASSWORD_HASH)
     
-    if not user or not await asyncio.get_running_loop().run_in_executor(password_pool, verify_password, form_data.password, user.hashed_password):
+    if not user or not valid:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="E-posta veya şifre hatalı",

@@ -20,10 +20,10 @@ async def get_latest_sentiment(
     request: Request,
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    asset_type: Optional[str] = None,
-    sentiment_label: Optional[str] = None,
+    asset_type: Optional[str] = Query(None, max_length=50),
+    sentiment_label: Optional[str] = Query(None, max_length=20),
     before_time: Optional[datetime] = None,
-    before_id: Optional[int] = Query(None, ge=1),
+    before_id: Optional[int] = Query(None, ge=1, le=2147483647),
     db: AsyncSession = Depends(get_db)
 ):
     """

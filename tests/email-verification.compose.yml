@@ -24,7 +24,9 @@ services:
       dockerfile: tests/email-verification.Dockerfile
     working_dir: /app
     volumes:
-      - ..:/app:ro
+      # Mount only what tests need, so the repository's .env never enters the container.
+      - ../app:/app/app:ro
+      - ../tests:/app/tests:ro
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
       JWT_SECRET_KEY: isolated-test-secret-never-use-in-production-123456

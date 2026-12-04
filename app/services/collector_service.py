@@ -3,6 +3,7 @@ import logging
 import httpx
 from datetime import datetime
 from time import mktime
+from urllib.parse import urlsplit
 import feedparser
 from bs4 import BeautifulSoup
 
@@ -18,6 +19,16 @@ def clean_html(raw_html):
     if not raw_html: return ""
     soup = BeautifulSoup(raw_html, "html.parser")
     return soup.get_text(separator=" ", strip=True)
+
+def is_web_url(url):
+    """Feed links are untrusted: keep only http(s) URLs that fit the column."""
+    if not isinstance(url, str) or len(url) > 1000:
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(parts.netloc)
 
 async def fetch_finnhub_news():
     """Finnhub API üzerinden genel piyasa haberlerini çeker"""
@@ -131,7 +142,7 @@ async def process_and_save_news():
             return 0
         try:
             results = await asyncio.gather(fetch_finnhub_news(), fetch_yahoo_finance_rss(), fetch_coindesk_rss())
-            unique = {item['url']: item for batch in results for item in batch if item.get('url')}
+            unique = {item['url']: item for batch in results for item in batch if is_web_url(item.get('url'))}
             if not unique:
                 return 0
             async with AsyncSessionLocal() as session:
