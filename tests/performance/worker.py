@@ -37,7 +37,7 @@ async def main():
                 return []
             collector_service.fetch_finnhub_news=synthetic
             collector_service.fetch_yahoo_finance_rss=empty
-            collector_service.fetch_coindesk_rss=empty
+            collector_service.fetch_crypto_news=empty
             start=time.perf_counter()
             count=await collector_service.process_and_save_news()
             await redis_client.setex('bench:result:'+marker,300,json.dumps(

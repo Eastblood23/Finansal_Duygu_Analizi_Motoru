@@ -17,7 +17,7 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
         client = SimpleNamespace(get=AsyncMock(return_value=response))
         for fetch, source, asset in [
             (collector_service.fetch_yahoo_finance_rss, 'YAHOO_FINANCE', 'GENERAL'),
-            (collector_service.fetch_coindesk_rss, 'COINDESK', 'CRYPTO'),
+            (lambda: collector_service.fetch_crypto_rss('COINTELEGRAPH', 'https://cointelegraph.com/rss'), 'COINTELEGRAPH', 'CRYPTO'),
         ]:
             with self.subTest(source=source):
                 with patch.object(collector_service.httpx, 'AsyncClient') as factory:

@@ -96,9 +96,13 @@ async def fetch_yahoo_finance_rss():
         logger.warning("Yahoo RSS fetch failed: %s", type(e).__name__)
         return []
 
-async def fetch_coindesk_rss():
-    """CoinDesk Crypto RSS akışını çeker"""
-    url = "https://www.coindesk.com/arc/outboundfeeds/rss/"
+CRYPTO_FEEDS = (
+    ("COINTELEGRAPH", "https://cointelegraph.com/rss"),
+    ("DECRYPT", "https://decrypt.co/feed"),
+)
+
+async def fetch_crypto_rss(source, url):
+    """Kripto RSS akışını çeker (CoinDesk bot koruması nedeniyle bırakıldı)."""
     try:
         async with httpx.AsyncClient(timeout=10, follow_redirects=True,
                                      headers={"User-Agent": "Mozilla/5.0"}) as client:
@@ -110,14 +114,14 @@ async def fetch_coindesk_rss():
             title = entry.title
             summary = clean_html(entry.get('summary', ''))
             link = entry.link
-            
+
             if entry.get('published_parsed'):
                 dt = datetime.fromtimestamp(mktime(entry.published_parsed))
             else:
                 dt = datetime.now()
-                
+
             results.append({
-                "source": "COINDESK",
+                "source": source,
                 "asset_type": "CRYPTO",
                 "title": title,
                 "content": f"{title}. {summary}",
@@ -126,8 +130,12 @@ async def fetch_coindesk_rss():
             })
         return results
     except Exception as e:
-        logger.warning("CoinDesk RSS fetch failed: %s", type(e).__name__)
+        logger.warning("%s RSS fetch failed: %s", source, type(e).__name__)
         return []
+
+async def fetch_crypto_news():
+    results = await asyncio.gather(*(fetch_crypto_rss(n, u) for n, u in CRYPTO_FEEDS))
+    return [item for batch in results for item in batch]
 
 async def process_and_save_news():
     """One collector at a time; model execution is confined to the worker process."""
@@ -141,7 +149,7 @@ async def process_and_save_news():
         if not locked:
             return 0
         try:
-            results = await asyncio.gather(fetch_finnhub_news(), fetch_yahoo_finance_rss(), fetch_coindesk_rss())
+            results = await asyncio.gather(fetch_finnhub_news(), fetch_yahoo_finance_rss(), fetch_crypto_news())
             unique = {item['url']: item for batch in results for item in batch if is_web_url(item.get('url'))}
             if not unique:
                 return 0
