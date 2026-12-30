@@ -1,6 +1,7 @@
 ﻿import { useState, useContext, useEffect, useRef } from 'react';
 import { AuthContext } from '../context/AuthContext';
 import { X } from 'lucide-react';
+import { useEscapeKey, overlayDismiss } from '../hooks/useDismiss';
 
 export default function LoginModal({ isOpen, onClose }) {
   const { login, register, verifyRegistration } = useContext(AuthContext);
@@ -23,6 +24,8 @@ export default function LoginModal({ isOpen, onClose }) {
     setCode('');
     setBusy(false);
   }, [isOpen, isLogin]);
+
+  useEscapeKey(onClose, isOpen && !busy);
 
   if (!isOpen) return null;
 
@@ -57,8 +60,8 @@ export default function LoginModal({ isOpen, onClose }) {
   };
 
   return (
-    <div className="modal-overlay" onClick={busy ? undefined : onClose}>
-      <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby="auth-title" onClick={e => e.stopPropagation()}>
+    <div className="modal-overlay" {...overlayDismiss(onClose, busy)}>
+      <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby="auth-title">
         <button className="modal-close" onClick={onClose} disabled={busy} aria-label="Kapat"><X size={24} /></button>
         <h2 id="auth-title">{challenge ? 'E-postanı Doğrula' : isLogin ? 'Giriş Yap' : 'Kayıt Ol'}</h2>
         {error && <div className="modal-error" role="alert">{error}</div>}

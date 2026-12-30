@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect, useContext } from 'react';
 import { MessageSquare, X, Send, Bot, User, Loader, ChevronDown } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
-import './ChatbotWidget.css'; 
+import { useEscapeKey, useOutsidePress } from '../hooks/useDismiss';
+import './ChatbotWidget.css';
 
 const ChatbotWidget = () => {
   const { user, token } = useContext(AuthContext);
@@ -12,6 +13,7 @@ const ChatbotWidget = () => {
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef(null);
+  const windowRef = useRef(null);
 
   // Auto scroll to bottom
   const scrollToBottom = () => {
@@ -23,6 +25,11 @@ const ChatbotWidget = () => {
       scrollToBottom();
     }
   }, [messages, isOpen]);
+
+  // Sohbet kutusunun dışına basınca veya Escape ile kapat (mesajlar korunur).
+  const closeChat = () => setIsOpen(false);
+  useOutsidePress(windowRef, closeChat, isOpen);
+  useEscapeKey(closeChat, isOpen);
 
   if (!user) return null; // Sadece giriş yapmış kullanıcılar görebilir
 
@@ -77,7 +84,7 @@ const ChatbotWidget = () => {
       </div>
 
       {/* Chat Window */}
-      <div className={`chatbot-window glass-panel premium-border ${isOpen ? 'open' : 'closed'}`}>
+      <div ref={windowRef} className={`chatbot-window glass-panel premium-border ${isOpen ? 'open' : 'closed'}`}>
         {/* Header */}
         <div className="chatbot-header">
           <div className="chatbot-header-info">

@@ -1,6 +1,7 @@
 import { useContext, useState } from 'react';
 import { X } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
+import { useEscapeKey, overlayDismiss } from '../hooks/useDismiss';
 
 export default function ChangePasswordModal({ onClose, onSuccess }) {
   const { user, changePassword } = useContext(AuthContext);
@@ -9,6 +10,7 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  useEscapeKey(onClose, !pending);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -40,8 +42,8 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
   };
 
   return (
-    <div className="modal-overlay" onClick={() => !pending && onClose()}>
-      <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby="change-password-title" onClick={event => event.stopPropagation()}>
+    <div className="modal-overlay" {...overlayDismiss(onClose, pending)}>
+      <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby="change-password-title">
         <button type="button" className="modal-close" aria-label="Kapat" disabled={pending} onClick={onClose}><X size={24} /></button>
         <h2 id="change-password-title">Şifre Değiştir</h2>
         <p className="password-help">Yalnızca bu uygulamada kullandığınız, en az 15 karakterlik bir şifre seçin. Değişiklikten sonra tüm oturumlarınız kapanır.</p>
