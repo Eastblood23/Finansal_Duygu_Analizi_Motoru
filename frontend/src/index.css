@@ -195,7 +195,14 @@ body {
   padding: 16px 24px;
   overflow-x: auto;
   gap: 20px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
 }
+
+.market-ticker::-webkit-scrollbar { height: 8px; }
+.market-ticker::-webkit-scrollbar-track { background: transparent; }
+.market-ticker::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 4px; }
+.market-ticker::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.55); }
 
 .ticker-item {
   display: flex;
@@ -409,6 +416,8 @@ body {
 .news-meta {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 10px;
   font-size: 0.85rem;
   color: var(--text-muted);
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useContext } from 'react'
+import { useState, useEffect, useContext, useRef } from 'react'
 import { Activity, TrendingUp, TrendingDown, Minus, RefreshCw, DollarSign, Euro, Coins, Gem, LineChart, Filter, User, LogOut, Bookmark, BookmarkCheck, Bitcoin, Wallet, Plus, ShieldAlert, Edit2, Trash2 } from 'lucide-react'
 import { LineChart as RechartsLineChart, Line, ResponsiveContainer, YAxis } from 'recharts'
 import { AuthProvider, AuthContext } from './context/AuthContext'
@@ -18,10 +18,24 @@ const safeNewsUrl = (value) => {
   }
 }
 
+const SENTIMENT_LABELS = { positive: 'Olumlu', negative: 'Olumsuz', neutral: 'Nötr' }
+const sentimentText = (label) => (SENTIMENT_LABELS[label] || String(label || '')).toLocaleUpperCase('tr-TR')
+
+// Bugünün haberlerinde yalnızca saat, daha eskilerde tarih ve saat gösterilir.
+const formatNewsTime = (value) => {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const time = date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+  if (date.toDateString() === new Date().toDateString()) return time
+  return `${date.toLocaleDateString('tr-TR', { day: '2-digit', month: 'short' })} ${time}`
+}
+
 function Dashboard() {
   const { user, watchlists, logout, addToWatchlist, removeFromWatchlist } = useContext(AuthContext)
 
   const [news, setNews] = useState([])
+  const [summaryNews, setSummaryNews] = useState([])
+  const fetchEpoch = useRef(0)
   const [market, setMarket] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -43,14 +57,18 @@ function Dashboard() {
     if (user) setAuthNotice('')
   }, [user])
 
-  const fetchData = async (isLoadMore = false) => {
+  const fetchData = async (isLoadMore = false, isPoll = false) => {
     if (isLoadMore) setLoadingMore(true)
-    else setLoading(true)
+    else if (!isPoll) setLoading(true)
+
+    // Yeni bir tam yükleme başlarsa eski isteklerin (otomatik yenileme dahil) sonucu yok sayılır.
+    if (!isLoadMore && !isPoll) fetchEpoch.current += 1
+    const epoch = fetchEpoch.current
 
     setError(null)
     try {
       const currentOffset = isLoadMore ? offset + 50 : 0
-      if (!isLoadMore) setOffset(0)
+      if (!isLoadMore && !isPoll) setOffset(0)
 
       let newsUrl = `/api/sentiment/latest?limit=50&offset=${currentOffset}`
       if (isLoadMore && news.length > 0) {
@@ -62,17 +80,32 @@ function Dashboard() {
       if (assetFilter) newsUrl += `&asset_type=${assetFilter}`
       if (sentimentFilter) newsUrl += `&sentiment_label=${sentimentFilter}`
 
-      const promises = [fetch(newsUrl)]
-      if (!isLoadMore) promises.push(fetch('/api/market/ticker'))
+      // Piyasa özeti filtrelerden bağımsız olmalı; filtre açıksa ayrıca alınır (başarısızlığı kritik değil).
+      const filtersActive = Boolean(assetFilter || sentimentFilter || showWatchlistOnly)
+      const requests = { news: fetch(newsUrl) }
+      if (!isLoadMore) {
+        requests.market = fetch('/api/market/ticker')
+        if (filtersActive) requests.summary = fetch('/api/sentiment/latest?limit=50').catch(() => null)
+      }
+      const settled = await Promise.all(Object.values(requests))
+      const responses = Object.fromEntries(Object.keys(requests).map((key, index) => [key, settled[index]]))
+      if (!isLoadMore && epoch !== fetchEpoch.current) return
 
-      const responses = await Promise.all(promises)
-      const newsRes = responses[0]
+      const newsRes = responses.news
       if (!newsRes.ok) throw new Error('Haber ağ hatası: ' + newsRes.status)
 
       const newsData = await newsRes.json()
 
-      if (newsData.length < 50) setHasMore(false)
-      else setHasMore(true)
+      if (!isPoll) setHasMore(newsData.length >= 50)
+
+      if (!isLoadMore) {
+        if (!filtersActive) {
+          setSummaryNews(newsData)
+        } else if (responses.summary?.ok) {
+          const summaryData = await responses.summary.json()
+          if (Array.isArray(summaryData)) setSummaryNews(summaryData)
+        }
+      }
 
       let finalNews = newsData;
       // Eğer "Sadece Takip Ettiklerim" seçiliyse, frontend'de filtrele
@@ -100,10 +133,19 @@ function Dashboard() {
           return [...prev, ...newItems];
         })
         setOffset(currentOffset)
+      } else if (isPoll) {
+        // Otomatik yenileme: yeni haberleri başa ekle, "Daha Fazla Yükle" ile açılanları koru.
+        setNews(prev => {
+          const freshIds = new Set(finalNews.map(item => item.id))
+          return [...finalNews, ...prev.filter(item => !freshIds.has(item.id))]
+        })
       } else {
         setNews(finalNews)
-        if (responses.length > 1) {
-          const marketRes = responses[1]
+      }
+
+      if (!isLoadMore) {
+        if (responses.market) {
+          const marketRes = responses.market
           if (!marketRes.ok) throw new Error('Piyasa ağ hatası: ' + marketRes.status)
           const marketData = await marketRes.json()
 
@@ -138,8 +180,8 @@ function Dashboard() {
     } catch (err) {
       setError(err.message)
     } finally {
-      setLoading(false)
-      setLoadingMore(false)
+      if (epoch === fetchEpoch.current) setLoading(false)
+      if (isLoadMore) setLoadingMore(false)
     }
   }
 
@@ -148,14 +190,14 @@ function Dashboard() {
   }, [assetFilter, sentimentFilter, showWatchlistOnly, watchlists])
 
   useEffect(() => {
-    const interval = setInterval(() => fetchData(false), 60000)
+    const interval = setInterval(() => fetchData(false, true), 60000)
     return () => clearInterval(interval)
   }, [assetFilter, sentimentFilter, showWatchlistOnly, watchlists])
 
-  const total = news.length || 1
-  const positive = news.filter(n => n.sentiment_label === 'positive').length
-  const negative = news.filter(n => n.sentiment_label === 'negative').length
-  const neutral = news.filter(n => n.sentiment_label === 'neutral').length
+  const total = summaryNews.length || 1
+  const positive = summaryNews.filter(n => n.sentiment_label === 'positive').length
+  const negative = summaryNews.filter(n => n.sentiment_label === 'negative').length
+  const neutral = summaryNews.filter(n => n.sentiment_label === 'neutral').length
 
   const score = (positive - negative) / total
   let marketMood = "Nötr (Durağan)"
@@ -238,6 +280,7 @@ function Dashboard() {
                 disabled={dbKey === 'BIST100'}
                 onClick={() => openPortfolioEditor(dbKey, key === "GRAM_GOLD" ? "Altın (ONS / Gram)" : label, key === "GRAM_GOLD" ? "try" : "amount")}
                 title={dbKey === 'BIST100' ? 'Endeks doğrudan portföye eklenemez' : hasAsset ? "Portföyü Güncelle" : "Portföye Ekle"}
+                aria-label={`${label}: ${dbKey === 'BIST100' ? 'endeks doğrudan portföye eklenemez' : hasAsset ? 'portföyü güncelle' : 'portföye ekle'}`}
               >
                 {hasAsset ? <Edit2 size={20} /> : <Plus size={20} />}
               </button>
@@ -245,6 +288,8 @@ function Dashboard() {
                 className={`watchlist-btn ${isWatched(dbKey) ? 'active' : ''}`}
                 onClick={(e) => handleWatchlistToggle(e, dbKey)}
                 title={isWatched(dbKey) ? "Takipten Çıkar" : "Takibe Al"}
+                aria-label={`${label}: ${isWatched(dbKey) ? 'takipten çıkar' : 'takibe al'}`}
+                aria-pressed={isWatched(dbKey)}
               >
                 {isWatched(dbKey) ? <BookmarkCheck size={20} /> : <Bookmark size={20} />}
               </button>
@@ -333,7 +378,7 @@ function Dashboard() {
               <div className="portfolio-breakdown" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '1rem', marginTop: '0.5rem' }}>
                 {portfolioReport.items.map(item => {
                   const isGold = item.symbol === 'GOLD';
-                  const displaySymbol = isGold ? 'Altın (GOLD)' : item.symbol.replace('_', '/');
+                  const displaySymbol = isGold ? 'Altın (ONS)' : item.symbol.replace('_', '/');
 
                   return (
                   <div key={item.symbol} className="portfolio-item glass-panel" style={{ padding: '1.25rem', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '0.5rem', position: 'relative', transition: 'transform 0.2s', cursor: 'default' }} onMouseEnter={e => e.currentTarget.style.transform='translateY(-2px)'} onMouseLeave={e => e.currentTarget.style.transform='translateY(0)'}>
@@ -347,6 +392,7 @@ function Dashboard() {
                       <button
                         onClick={() => removeFromPortfolio(item.symbol)}
                         title="Varlığı Sil"
+                        aria-label={displaySymbol + ' varlığını portföyden sil'}
                         style={{ background: 'transparent', border: 'none', color: '#64748b', cursor: 'pointer', padding: '0.2rem', transition: 'color 0.2s' }}
                         onMouseEnter={(e) => { e.currentTarget.style.color = '#ef4444'; }}
                         onMouseLeave={(e) => { e.currentTarget.style.color = '#64748b'; }}
@@ -407,7 +453,7 @@ function Dashboard() {
           <div className="stat-card glass-panel premium-border">
             <h3>Yapay Zeka Piyasa Beklentisi</h3>
             <div className={`mood-score ${moodClass}`}>{marketMood}</div>
-            <p className="subtitle">Listelenen {news.length} habere göre</p>
+            <p className="subtitle">Son {summaryNews.length} habere göre</p>
           </div>
 
           <div className="stat-card glass-panel flex-row">
@@ -438,7 +484,16 @@ function Dashboard() {
             {user && (
               <div
                 className={`watchlist-toggle-wrapper ${showWatchlistOnly ? 'active' : ''}`}
+                role="button"
+                tabIndex={0}
+                aria-pressed={showWatchlistOnly}
                 onClick={() => setShowWatchlistOnly(!showWatchlistOnly)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    setShowWatchlistOnly(!showWatchlistOnly)
+                  }
+                }}
               >
                 {showWatchlistOnly ? <BookmarkCheck size={16} color="#fbbf24" /> : <Bookmark size={16} color="#94a3b8" />}
                 <span style={{ color: showWatchlistOnly ? '#fbbf24' : '#94a3b8', fontSize: '0.9rem' }}>
@@ -449,14 +504,14 @@ function Dashboard() {
 
             <div className="filter-group">
               <Filter size={16} color="#94a3b8" />
-              <select value={assetFilter} onChange={(e) => setAssetFilter(e.target.value)} className="glass-select" disabled={showWatchlistOnly}>
+              <select value={assetFilter} onChange={(e) => setAssetFilter(e.target.value)} className="glass-select" disabled={showWatchlistOnly} aria-label="Varlık filtresi">
                 <option value="">Tüm Varlıklar</option>
                 <option value="GENERAL">Borsa & Ekonomi</option>
                 <option value="CRYPTO">Kripto Para</option>
               </select>
             </div>
             <div className="filter-group">
-              <select value={sentimentFilter} onChange={(e) => setSentimentFilter(e.target.value)} className="glass-select">
+              <select value={sentimentFilter} onChange={(e) => setSentimentFilter(e.target.value)} className="glass-select" aria-label="Sinyal filtresi">
                 <option value="">Tüm Sinyaller</option>
                 <option value="positive">Sadece Olumlu</option>
                 <option value="negative">Sadece Olumsuz</option>
@@ -483,12 +538,14 @@ function Dashboard() {
               <a href={safeNewsUrl(item.url)} target="_blank" rel="noopener noreferrer" key={item.id} className={`news-card glass-panel border-${item.sentiment_label}`}>
                 <div className="news-meta">
                   <span className="source-tag">{item.source.toUpperCase()}</span>
-                  <span className="time-tag">{new Date(item.published_at).toLocaleTimeString('tr-TR')}</span>
+                  <span className="time-tag" title={new Date(item.published_at).toLocaleString('tr-TR')}>{formatNewsTime(item.published_at)}</span>
                   {user && (
                     <button
                       className={`watchlist-btn ${isWatched(item.asset_type) ? 'active' : ''}`}
                       onClick={(e) => handleWatchlistToggle(e, item.asset_type)}
                       style={{ marginLeft: 'auto' }}
+                      aria-label={isWatched(item.asset_type) ? 'Bu kategoriyi takipten çıkar' : 'Bu kategoriyi takibe al'}
+                      aria-pressed={isWatched(item.asset_type)}
                     >
                       {isWatched(item.asset_type) ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
                     </button>
@@ -500,7 +557,7 @@ function Dashboard() {
                     {item.sentiment_label === 'positive' && <TrendingUp size={14}/>}
                     {item.sentiment_label === 'negative' && <TrendingDown size={14}/>}
                     {item.sentiment_label === 'neutral' && <Minus size={14}/>}
-                    {item.sentiment_label.toUpperCase()}
+                    {sentimentText(item.sentiment_label)}
                   </span>
                   <span className="score-text">AI Güven Skoru: <span className="font-bold">%{(item.sentiment_score * 100).toFixed(1)}</span></span>
                 </div>

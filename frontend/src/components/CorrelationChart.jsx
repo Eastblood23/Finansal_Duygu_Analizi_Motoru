@@ -28,6 +28,12 @@ const SENTIMENT_THRESHOLD = 0.15;
 const currencyPrefix = (symbol) =>
   ['USD_TRY', 'EUR_TRY'].includes(symbol) ? '₺' : symbol === 'BIST100' ? '' : '$';
 
+// Dar fiyat aralıklarında "3.8k, 3.8k" gibi tekrar eden etiketleri önlemek için tam sayı gösterilir.
+const formatAxisPrice = (value) =>
+  value >= 1000
+    ? Number(value).toLocaleString('tr-TR', { maximumFractionDigits: 0 })
+    : String(Number(Number(value).toFixed(2)));
+
 const formatNumber = (value, digits = 2) =>
   Number(value).toLocaleString('tr-TR', { maximumFractionDigits: digits });
 
@@ -266,7 +272,7 @@ const CorrelationChart = () => {
                   stroke={COLORS.price}
                   width={Y_AXIS_WIDTH}
                   domain={['auto', 'auto']}
-                  tickFormatter={(val) => (val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val)}
+                  tickFormatter={formatAxisPrice}
                   tick={{ fill: COLORS.price, fontSize: 12 }}
                 />
                 <Tooltip content={<PriceTooltip prefix={prefix} />} />
