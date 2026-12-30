@@ -22,14 +22,29 @@ async def portfolio_sentiments(db):
 
 
 async def daily_sentiments(db, asset_type):
-    key = "news:summary:30d:v2:" + asset_type + ":" + await generation()
+    """Günlük ortalama duygu ve o güne ait haber sayıları (değer yoksa gün hiç yer almaz)."""
+    key = "news:summary:30d:v3:" + asset_type + ":" + await generation()
     async def load():
         day = func.date_trunc("day", NewsItem.published_at)
+        signed = signed_sentiment_expression()
         result = await db.execute(select(day.label("day"),
-            func.avg(signed_sentiment_expression()).label("score"))
+            func.avg(signed).label("score"),
+            func.count(signed).label("total"),
+            func.count(signed).filter(signed > 0).label("positive"),
+            func.count(signed).filter(signed < 0).label("negative"))
             .where(NewsItem.asset_type == asset_type,
                    NewsItem.published_at >= datetime.now(timezone.utc)-timedelta(days=30))
             .group_by(day).order_by(day))
-        return {row.day.strftime("%Y-%m-%d"): float(row.score) if row.score is not None else None
-                for row in result.all()}
+        days = {}
+        for row in result.all():
+            if row.score is None or not row.total:
+                continue
+            days[row.day.strftime("%Y-%m-%d")] = {
+                "score": float(row.score),
+                "count": int(row.total),
+                "positive": int(row.positive),
+                "negative": int(row.negative),
+                "neutral": max(int(row.total) - int(row.positive) - int(row.negative), 0),
+            }
+        return days
     return await cached_json(key, load, ttl=30)

@@ -1,63 +1,191 @@
-import { useState, useEffect } from 'react';
-import { ComposedChart, Line, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
-import { Activity } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import {
+  ComposedChart, BarChart, Line, Bar, Cell, XAxis, YAxis, CartesianGrid,
+  Tooltip, ReferenceLine, ResponsiveContainer
+} from 'recharts';
+import { Activity, Info } from 'lucide-react';
+
+const COLORS = {
+  price: '#60a5fa',
+  positive: '#34d399',
+  negative: '#f87171',
+  neutral: '#94a3b8',
+  grid: 'rgba(255,255,255,0.06)',
+  axis: '#94a3b8'
+};
+
+const RELEVANCE_LABELS = {
+  direct: 'Doğrudan haber verisi',
+  indirect: 'Dolaylı haber verisi',
+  none: 'Haber duygusu uygulanamaz'
+};
+
+const Y_AXIS_WIDTH = 56;
+const CHART_MARGIN = { top: 10, right: 12, bottom: 0, left: 0 };
+const DEFAULT_MIN_NEWS = 3;
+const SENTIMENT_THRESHOLD = 0.15;
+
+const currencyPrefix = (symbol) =>
+  ['USD_TRY', 'EUR_TRY'].includes(symbol) ? '₺' : symbol === 'BIST100' ? '' : '$';
+
+const formatNumber = (value, digits = 2) =>
+  Number(value).toLocaleString('tr-TR', { maximumFractionDigits: digits });
+
+const formatPercent = (value) =>
+  `${value > 0 ? '+' : ''}${Number(value).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+
+const shortDate = (date) => {
+  const [, month, day] = String(date).split('-');
+  return day && month ? `${day}.${month}` : date;
+};
+
+const longDate = (date) => {
+  const [year, month, day] = String(date).split('-');
+  return year && month && day ? `${day}.${month}.${year}` : date;
+};
+
+const sentimentLabel = (score) => {
+  if (score === null || score === undefined) return null;
+  if (score >= SENTIMENT_THRESHOLD) return { text: 'Olumlu', color: COLORS.positive };
+  if (score <= -SENTIMENT_THRESHOLD) return { text: 'Olumsuz', color: COLORS.negative };
+  return { text: 'Nötr', color: COLORS.neutral };
+};
+
+const tooltipBox = {
+  padding: '10px 12px',
+  border: '1px solid rgba(255,255,255,0.1)',
+  fontSize: '13px',
+  lineHeight: 1.5,
+  minWidth: '170px'
+};
+
+const PriceTooltip = ({ active, payload, prefix }) => {
+  if (!active || !payload || !payload.length) return null;
+  const row = payload[0].payload;
+  return (
+    <div className="glass-panel" style={tooltipBox}>
+      <div style={{ color: '#fff', fontWeight: 600, marginBottom: 4 }}>{longDate(row.date)}</div>
+      <div style={{ color: COLORS.price }}>Fiyat: {prefix}{formatNumber(row.price)}</div>
+      {row.change_pct !== null && row.change_pct !== undefined && (
+        <div style={{ color: row.change_pct >= 0 ? COLORS.positive : COLORS.negative }}>
+          Günlük değişim: {formatPercent(row.change_pct)}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const SentimentTooltip = ({ active, payload, minNews }) => {
+  if (!active || !payload || !payload.length) return null;
+  const row = payload[0].payload;
+  const label = sentimentLabel(row.sentiment_score);
+  return (
+    <div className="glass-panel" style={tooltipBox}>
+      <div style={{ color: '#fff', fontWeight: 600, marginBottom: 4 }}>{longDate(row.date)}</div>
+      {label ? (
+        <>
+          <div style={{ color: label.color }}>
+            Duygu: {label.text} ({row.sentiment_score > 0 ? '+' : ''}{formatNumber(row.sentiment_score)})
+          </div>
+          <div style={{ color: COLORS.axis }}>
+            {row.news_count} haber: {row.positive} olumlu · {row.negative} olumsuz · {row.neutral} nötr
+          </div>
+          {row.news_count < minNews && (
+            <div style={{ color: '#fbbf24', marginTop: 4 }}>Az haber: bu günün skoru güvenilir değil.</div>
+          )}
+        </>
+      ) : (
+        <div style={{ color: COLORS.axis }}>Bu gün için haber yok.</div>
+      )}
+    </div>
+  );
+};
+
+const SummaryChip = ({ label, value, color }) => (
+  <div style={{
+    padding: '8px 14px', borderRadius: 10, background: 'rgba(255,255,255,0.04)',
+    border: '1px solid rgba(255,255,255,0.08)', minWidth: 0
+  }}>
+    <div style={{ fontSize: '0.72rem', color: COLORS.axis, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</div>
+    <div style={{ fontSize: '1.05rem', fontWeight: 600, color: color || '#fff' }}>{value}</div>
+  </div>
+);
+
+const LegendDot = ({ color, label, faded }) => (
+  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.78rem', color: COLORS.axis }}>
+    <span style={{ width: 10, height: 10, borderRadius: 2, background: color, opacity: faded ? 0.35 : 1 }} />
+    {label}
+  </span>
+);
 
 const CorrelationChart = () => {
-  const [data, setData] = useState([]);
+  const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [symbol, setSymbol] = useState("BTC");
+  const [symbol, setSymbol] = useState('BTC');
 
   useEffect(() => {
+    const controller = new AbortController();
     const fetchCorrelation = async () => {
       setLoading(true);
       setError(null);
       try {
-        const response = await fetch(`/api/correlation/${symbol}`);
+        const response = await fetch(`/api/correlation/${encodeURIComponent(symbol)}`, { signal: controller.signal });
         if (!response.ok) {
           throw new Error('Korelasyon verisi çekilemedi.');
         }
-        const result = await response.json();
-        // Result: { symbol: "...", asset_type: "...", data: [ {date, timestamp, price, sentiment_score}, ... ] }
-        setData(result.data || []);
+        const body = await response.json();
+        setResult({ ...body, data: Array.isArray(body.data) ? body.data : [] });
       } catch (err) {
+        if (err.name === 'AbortError') return;
+        setResult(null);
         setError(err.message);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
     fetchCorrelation();
+    return () => controller.abort();
   }, [symbol]);
 
-  const CustomTooltip = ({ active, payload, label }) => {
-    if (active && payload && payload.length) {
-      return (
-        <div className="glass-panel" style={{ padding: '10px', border: '1px solid rgba(255,255,255,0.1)' }}>
-          <p className="label" style={{ color: '#fff', marginBottom: '5px' }}>{`${label}`}</p>
-          {payload.map((entry, index) => (
-            <p key={`item-${index}`} style={{ color: entry.color, margin: 0, fontSize: '14px' }}>
-              {`${entry.name}: ${entry.name === 'Fiyat' ? (['USD_TRY', 'EUR_TRY'].includes(symbol) ? '₺' : symbol === 'BIST100' ? '' : '$') : ''}${Number(entry.value).toLocaleString('en-US', {maximumFractionDigits:2})}`}
-            </p>
-          ))}
-        </div>
-      );
+  const data = result?.data ?? [];
+  const relevance = result?.sentiment_relevance ?? 'direct';
+  const minNews = result?.min_reliable_news ?? DEFAULT_MIN_NEWS;
+  const hasSentiment = relevance !== 'none';
+  const prefix = currencyPrefix(symbol);
+
+  const summary = useMemo(() => {
+    if (!data.length) return null;
+    const first = data[0].price;
+    const last = data[data.length - 1].price;
+    const priceChange = first > 0 ? ((last - first) / first) * 100 : null;
+    let totalNews = 0;
+    let weighted = 0;
+    for (const row of data) {
+      if (row.news_count > 0 && typeof row.sentiment_score === 'number') {
+        totalNews += row.news_count;
+        weighted += row.sentiment_score * row.news_count;
+      }
     }
-    return null;
-  };
+    return { priceChange, totalNews, avgSentiment: totalNews > 0 ? weighted / totalNews : null };
+  }, [data]);
+
+  const avgLabel = summary ? sentimentLabel(summary.avgSentiment) : null;
 
   return (
     <div className="comparison-panel glass-panel" style={{ marginTop: '2rem', padding: '1.5rem' }}>
-      <div className="comparison-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+      <div className="comparison-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', gap: '1rem' }}>
         <h3 style={{ margin: 0, fontSize: '1.2rem', color: '#fff', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <Activity size={20} color="#00ffcc" />
           Haber Duygusu ve Fiyat Karşılaştırması
         </h3>
-        <select 
-          value={symbol} 
+        <select
+          value={symbol}
           onChange={(e) => setSymbol(e.target.value)}
           className="glass-select"
           style={{ padding: '0.5rem 1rem', fontSize: '0.9rem' }}
+          aria-label="Varlık seçin"
         >
           <option value="BTC">Bitcoin (Kripto)</option>
           <option value="BIST100">BIST 100 (Ekonomi)</option>
@@ -66,6 +194,11 @@ const CorrelationChart = () => {
           <option value="EUR_TRY">Euro/TL (Ekonomi)</option>
         </select>
       </div>
+
+      <p style={{ margin: '0 0 1rem', fontSize: '0.85rem', color: COLORS.axis, lineHeight: 1.5 }}>
+        Son 30 günde fiyatın seyri ile haberlerin günlük duygusu. Duygu, o gün yayımlanan haberlerin
+        ortalama olumlu/olumsuz eğilimidir (−1 ile +1 arası). İkisi arasındaki ilişki nedensellik göstermez.
+      </p>
 
       {loading ? (
         <div className="loading-state" style={{ height: '300px' }}>
@@ -81,70 +214,121 @@ const CorrelationChart = () => {
           <p>Yeterli veri bulunamadı.</p>
         </div>
       ) : (
-        <div className="comparison-plot" style={{ width: '100%', height: '350px' }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart
-              data={data}
-              margin={{ top: 20, right: 20, bottom: 20, left: 20 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" vertical={false} />
-              
-              <XAxis 
-                dataKey="date" 
-                stroke="#94a3b8" 
-                tick={{fill: '#94a3b8', fontSize: 12}} 
-                tickMargin={10} 
-                minTickGap={20}
+        <>
+          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+            {summary.priceChange !== null && (
+              <SummaryChip
+                label="30 günlük fiyat değişimi"
+                value={formatPercent(summary.priceChange)}
+                color={summary.priceChange >= 0 ? COLORS.positive : COLORS.negative}
               />
-              
-              {/* Sol Eksen: Fiyat */}
-              <YAxis 
-                yAxisId="left" 
-                orientation="left" 
-                stroke="#60a5fa" 
-                domain={['auto', 'auto']}
-                tickFormatter={(val) => val >= 1000 ? `${(val/1000).toFixed(1)}k` : val}
-                tick={{fill: '#60a5fa', fontSize: 12}}
-              />
-              
-              {/* Sağ Eksen: Duygu Skoru (-1 ile +1) */}
-              <YAxis 
-                yAxisId="right" 
-                orientation="right" 
-                stroke="#f59e0b" 
-                domain={[-1, 1]} 
-                tick={{fill: '#f59e0b', fontSize: 12}}
-              />
-              
-              <Tooltip content={<CustomTooltip />} />
-              <Legend wrapperStyle={{ paddingTop: '20px' }}/>
-              
-              {/* Duygu Skoru (Alan Grafiği olarak) */}
-              <Area 
-                yAxisId="right" 
-                type="monotone" 
-                dataKey="sentiment_score" 
-                name="NLP Duygu Skoru" 
-                fill="rgba(245, 158, 11, 0.15)" 
-                stroke="#f59e0b" 
-                strokeWidth={2}
-              />
+            )}
+            {hasSentiment && (
+              <>
+                <SummaryChip label="Analiz edilen haber" value={summary.totalNews} />
+                <SummaryChip
+                  label="Ortalama duygu"
+                  value={avgLabel ? `${avgLabel.text} (${summary.avgSentiment > 0 ? '+' : ''}${formatNumber(summary.avgSentiment)})` : 'Veri yok'}
+                  color={avgLabel ? avgLabel.color : COLORS.axis}
+                />
+              </>
+            )}
+          </div>
 
-              {/* Fiyat (Çizgi Grafiği olarak) */}
-              <Line 
-                yAxisId="left" 
-                type="monotone" 
-                dataKey="price" 
-                name="Fiyat" 
-                stroke="#60a5fa" 
-                strokeWidth={3} 
-                dot={false}
-                activeDot={{ r: 6 }}
-              />
-              
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
+          <div style={{
+            display: 'flex', gap: '0.6rem', alignItems: 'flex-start', padding: '10px 12px', marginBottom: '1rem',
+            borderRadius: 10, background: 'rgba(96,165,250,0.07)', border: '1px solid rgba(96,165,250,0.18)'
+          }}>
+            <Info size={16} color={COLORS.price} style={{ flexShrink: 0, marginTop: 2 }} />
+            <div style={{ fontSize: '0.82rem', color: '#cbd5e1', lineHeight: 1.5 }}>
+              <strong style={{ color: '#fff' }}>{RELEVANCE_LABELS[relevance]}.</strong>{' '}
+              {result?.sentiment_note}
+            </div>
+          </div>
+
+          <div style={{ fontSize: '0.78rem', color: COLORS.axis, margin: '0 0 4px 4px' }}>
+            Fiyat{currencyPrefix(symbol) && ` (${currencyPrefix(symbol)})`}
+          </div>
+          <div className="corr-plot" style={{ width: '100%', height: hasSentiment ? 220 : 300 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={data} syncId="correlation" margin={CHART_MARGIN}>
+                <CartesianGrid strokeDasharray="3 3" stroke={COLORS.grid} vertical={false} />
+                <XAxis
+                  dataKey="date"
+                  stroke={COLORS.axis}
+                  tick={{ fill: COLORS.axis, fontSize: 12 }}
+                  tickFormatter={shortDate}
+                  tickMargin={8}
+                  minTickGap={24}
+                  hide={hasSentiment}
+                />
+                <YAxis
+                  stroke={COLORS.price}
+                  width={Y_AXIS_WIDTH}
+                  domain={['auto', 'auto']}
+                  tickFormatter={(val) => (val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val)}
+                  tick={{ fill: COLORS.price, fontSize: 12 }}
+                />
+                <Tooltip content={<PriceTooltip prefix={prefix} />} />
+                <Line
+                  type="monotone"
+                  dataKey="price"
+                  name="Fiyat"
+                  stroke={COLORS.price}
+                  strokeWidth={2.5}
+                  dot={false}
+                  activeDot={{ r: 5 }}
+                  isAnimationActive={false}
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+
+          {hasSentiment && (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, margin: '12px 0 4px 4px' }}>
+                <span style={{ fontSize: '0.78rem', color: COLORS.axis }}>Günlük haber duygusu</span>
+                <span style={{ display: 'inline-flex', gap: 12, flexWrap: 'wrap' }}>
+                  <LegendDot color={COLORS.positive} label="Olumlu" />
+                  <LegendDot color={COLORS.negative} label="Olumsuz" />
+                  <LegendDot color={COLORS.neutral} label={`Az haber (<${minNews})`} faded />
+                </span>
+              </div>
+              <div className="corr-plot" style={{ width: '100%', height: 170 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data} syncId="correlation" margin={{ ...CHART_MARGIN, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={COLORS.grid} vertical={false} />
+                    <XAxis
+                      dataKey="date"
+                      stroke={COLORS.axis}
+                      tick={{ fill: COLORS.axis, fontSize: 12 }}
+                      tickFormatter={shortDate}
+                      tickMargin={8}
+                      minTickGap={24}
+                    />
+                    <YAxis
+                      stroke={COLORS.axis}
+                      width={Y_AXIS_WIDTH}
+                      domain={[-1, 1]}
+                      ticks={[-1, 0, 1]}
+                      tick={{ fill: COLORS.axis, fontSize: 12 }}
+                    />
+                    <ReferenceLine y={0} stroke="rgba(255,255,255,0.25)" />
+                    <Tooltip content={<SentimentTooltip minNews={minNews} />} cursor={{ fill: 'rgba(255,255,255,0.05)' }} />
+                    <Bar dataKey="sentiment_score" name="Duygu" isAnimationActive={false} maxBarSize={18}>
+                      {data.map((row) => {
+                        const label = sentimentLabel(row.sentiment_score);
+                        const color = label ? label.color : COLORS.neutral;
+                        const reliable = row.news_count >= minNews;
+                        return <Cell key={row.timestamp} fill={color} fillOpacity={reliable ? 0.95 : 0.35} />;
+                      })}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </>
+          )}
+        </>
       )}
     </div>
   );
