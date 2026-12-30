@@ -20,6 +20,26 @@ const RELEVANCE_LABELS = {
   none: 'Haber duygusu uygulanamaz'
 };
 
+const ASSETS = [
+  { value: 'BTC', label: 'Bitcoin' },
+  { value: 'BIST100', label: 'BIST 100' },
+  { value: 'GOLD', label: 'Altın' },
+  { value: 'USD_TRY', label: 'Dolar/TL' },
+  { value: 'EUR_TRY', label: 'Euro/TL' }
+];
+const RANGES = [7, 30];
+const DAY_MS = 86400000;
+
+// Son N takvim gününe ait satırları döndürür (veri yetersizse tümünü).
+const sliceRange = (rows, days) => {
+  if (!rows.length || days >= 30) return rows;
+  const last = Date.parse(`${rows[rows.length - 1].date}T00:00:00Z`);
+  if (Number.isNaN(last)) return rows;
+  const cutoff = last - (days - 1) * DAY_MS;
+  const sliced = rows.filter(row => Date.parse(`${row.date}T00:00:00Z`) >= cutoff);
+  return sliced.length >= 2 ? sliced : rows;
+};
+
 const Y_AXIS_WIDTH = 56;
 const CHART_MARGIN = { top: 10, right: 12, bottom: 0, left: 0 };
 const DEFAULT_MIN_NEWS = 3;
@@ -129,6 +149,7 @@ const CorrelationChart = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [symbol, setSymbol] = useState('BTC');
+  const [range, setRange] = useState(30);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -155,7 +176,8 @@ const CorrelationChart = () => {
     return () => controller.abort();
   }, [symbol]);
 
-  const data = result?.data ?? [];
+  const allData = useMemo(() => result?.data ?? [], [result]);
+  const data = useMemo(() => sliceRange(allData, range), [allData, range]);
   const relevance = result?.sentiment_relevance ?? 'direct';
   const minNews = result?.min_reliable_news ?? DEFAULT_MIN_NEWS;
   const hasSentiment = relevance !== 'none';
@@ -186,30 +208,41 @@ const CorrelationChart = () => {
           <Activity size={20} color="#00ffcc" />
           Haber Duygusu ve Fiyat Karşılaştırması
         </h3>
-        <select
-          value={symbol}
-          onChange={(e) => setSymbol(e.target.value)}
-          className="glass-select"
-          style={{ padding: '0.5rem 1rem', fontSize: '0.9rem' }}
-          aria-label="Varlık seçin"
-        >
-          <option value="BTC">Bitcoin (Kripto)</option>
-          <option value="BIST100">BIST 100 (Ekonomi)</option>
-          <option value="GOLD">Altın ONS (Ekonomi)</option>
-          <option value="USD_TRY">Dolar/TL (Ekonomi)</option>
-          <option value="EUR_TRY">Euro/TL (Ekonomi)</option>
-        </select>
+        <div className="segmented" role="group" aria-label="Varlık seçin">
+          {ASSETS.map(asset => (
+            <button
+              type="button"
+              key={asset.value}
+              className="segmented-btn"
+              aria-pressed={symbol === asset.value}
+              onClick={() => setSymbol(asset.value)}
+            >
+              {asset.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <p style={{ margin: '0 0 1rem', fontSize: '0.85rem', color: COLORS.axis, lineHeight: 1.5 }}>
-        Son 30 günde fiyatın seyri ile haberlerin günlük duygusu. Duygu, o gün yayımlanan haberlerin
+        Son {range} günde fiyatın seyri ile haberlerin günlük duygusu. Duygu, o gün yayımlanan haberlerin
         ortalama olumlu/olumsuz eğilimidir (−1 ile +1 arası). İkisi arasındaki ilişki nedensellik göstermez.
       </p>
 
+      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '0.6rem', marginBottom: '0.75rem' }}>
+        <span style={{ fontSize: '0.78rem', color: COLORS.axis }}>Dönem</span>
+        <div className="segmented small" role="group" aria-label="Dönem seçin">
+          {RANGES.map(days => (
+            <button type="button" key={days} className="segmented-btn" aria-pressed={range === days} onClick={() => setRange(days)}>
+              {days} gün
+            </button>
+          ))}
+        </div>
+      </div>
+
       {loading ? (
-        <div className="loading-state" style={{ height: '300px' }}>
-          <Activity className="spin" size={32} color="#00ffcc" />
-          <p>Karşılaştırma verisi yükleniyor...</p>
+        <div role="status" aria-busy="true" aria-label="Karşılaştırma verisi yükleniyor">
+          <div className="skeleton" style={{ height: 220 }} />
+          <div className="skeleton" style={{ height: 170, marginTop: 14 }} />
         </div>
       ) : error ? (
         <div className="error-box glass-panel" style={{ height: '300px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -224,7 +257,7 @@ const CorrelationChart = () => {
           <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
             {summary.priceChange !== null && (
               <SummaryChip
-                label="30 günlük fiyat değişimi"
+                label={`${range} günlük fiyat değişimi`}
                 value={formatPercent(summary.priceChange)}
                 color={summary.priceChange >= 0 ? COLORS.positive : COLORS.negative}
               />

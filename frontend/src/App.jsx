@@ -1,5 +1,5 @@
 import { useState, useEffect, useContext, useRef } from 'react'
-import { Activity, TrendingUp, TrendingDown, Minus, RefreshCw, DollarSign, Euro, Coins, Gem, LineChart, Filter, User, LogOut, Bookmark, BookmarkCheck, Bitcoin, Wallet, Plus, ShieldAlert, Edit2, Trash2 } from 'lucide-react'
+import { Activity, TrendingUp, TrendingDown, Minus, RefreshCw, DollarSign, Euro, Coins, Gem, LineChart, Filter, User, LogOut, Bookmark, BookmarkCheck, Bitcoin, Wallet, Plus, ShieldAlert, Edit2, Trash2, Inbox } from 'lucide-react'
 import { LineChart as RechartsLineChart, Line, ResponsiveContainer, YAxis } from 'recharts'
 import { AuthProvider, AuthContext } from './context/AuthContext'
 import LoginModal from './components/LoginModal'
@@ -22,13 +22,32 @@ const safeNewsUrl = (value) => {
 const SENTIMENT_LABELS = { positive: 'Olumlu', negative: 'Olumsuz', neutral: 'Nötr' }
 const sentimentText = (label) => (SENTIMENT_LABELS[label] || String(label || '')).toLocaleUpperCase('tr-TR')
 
-// Bugünün haberlerinde yalnızca saat, daha eskilerde tarih ve saat gösterilir.
+// Haberler güne göre gruplandığı için kartta yalnızca saat gösterilir (tam tarih ipucunda).
 const formatNewsTime = (value) => {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
-  const time = date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
-  if (date.toDateString() === new Date().toDateString()) return time
-  return `${date.toLocaleDateString('tr-TR', { day: '2-digit', month: 'short' })} ${time}`
+  return date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+}
+
+const SENTIMENT_COLORS = { positive: '#4ade80', negative: '#f87171', neutral: '#60a5fa' }
+const SOURCE_COLORS = { FINNHUB: '#38bdf8', YAHOO_FINANCE: '#a78bfa', COINTELEGRAPH: '#fbbf24', DECRYPT: '#34d399', COINDESK: '#60a5fa' }
+const sourceKey = (source) => String(source || '').toUpperCase()
+const sourceName = (source) => sourceKey(source).replaceAll('_', ' ')
+
+// Haber akışını güne göre gruplamak için.
+const dayKey = (value) => {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? 'unknown' : date.toDateString()
+}
+const dayLabel = (value) => {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Tarih bilinmiyor'
+  const today = new Date()
+  const yesterday = new Date()
+  yesterday.setDate(today.getDate() - 1)
+  if (date.toDateString() === today.toDateString()) return 'Bugün'
+  if (date.toDateString() === yesterday.toDateString()) return 'Dün'
+  return date.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
 function Dashboard() {
@@ -36,6 +55,7 @@ function Dashboard() {
 
   const [news, setNews] = useState([])
   const [summaryNews, setSummaryNews] = useState([])
+  const [lastUpdated, setLastUpdated] = useState(null)
   const fetchEpoch = useRef(0)
   const [market, setMarket] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -62,7 +82,7 @@ function Dashboard() {
   // Silme onayı beklerken birkaç saniye sonra kendiliğinden geri alınır.
   useEffect(() => {
     if (!pendingDelete) return undefined
-    const timer = setTimeout(() => setPendingDelete(null), 4000)
+    const timer = setTimeout(() => setPendingDelete(null), 8000)
     return () => clearTimeout(timer)
   }, [pendingDelete])
 
@@ -185,6 +205,7 @@ function Dashboard() {
 
           setMarket(marketData)
         }
+        setLastUpdated(new Date())
       }
     } catch (err) {
       setError(err.message)
@@ -309,6 +330,51 @@ function Dashboard() {
     )
   }
 
+  const renderNews = () => {
+    const out = []
+    let lastDay = null
+    news.forEach((item) => {
+      const key = dayKey(item.published_at)
+      if (key !== lastDay) {
+        out.push(<h3 className="news-day" key={`day-${key}-${item.id}`}>{dayLabel(item.published_at)}</h3>)
+        lastDay = key
+      }
+      out.push(
+              <a href={safeNewsUrl(item.url)} target="_blank" rel="noopener noreferrer" key={item.id} className={`news-card glass-panel border-${item.sentiment_label}`}>
+                <div className="news-meta">
+                  <span className="source-tag"><span className="source-dot" style={{ background: SOURCE_COLORS[sourceKey(item.source)] || '#94a3b8' }} />{sourceName(item.source)}</span>
+                  <span className="time-tag" title={new Date(item.published_at).toLocaleString('tr-TR')}>{formatNewsTime(item.published_at)}</span>
+                  {user && (
+                    <button
+                      className={`watchlist-btn ${isWatched(item.asset_type) ? 'active' : ''}`}
+                      onClick={(e) => handleWatchlistToggle(e, item.asset_type)}
+                      style={{ marginLeft: 'auto' }}
+                      aria-label={isWatched(item.asset_type) ? 'Bu kategoriyi takipten çıkar' : 'Bu kategoriyi takibe al'}
+                      aria-pressed={isWatched(item.asset_type)}
+                    >
+                      {isWatched(item.asset_type) ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
+                    </button>
+                  )}
+                </div>
+                <h3 className="news-title">{item.title}</h3>
+                <div className="news-footer">
+                  <span className={`sentiment-badge bg-${item.sentiment_label}`}>
+                    {item.sentiment_label === 'positive' && <TrendingUp size={14}/>}
+                    {item.sentiment_label === 'negative' && <TrendingDown size={14}/>}
+                    {item.sentiment_label === 'neutral' && <Minus size={14}/>}
+                    {sentimentText(item.sentiment_label)}
+                  </span>
+                  <span className="score-text">AI Güven Skoru: <span className="font-bold">%{formatDecimal(item.sentiment_score * 100, 1)}</span></span>
+                </div>
+                <div className="confidence-bar" aria-hidden="true">
+                  <span style={{ width: `${Math.min(100, Math.max(0, Number(item.sentiment_score) * 100 || 0))}%`, background: SENTIMENT_COLORS[item.sentiment_label] || '#94a3b8' }} />
+                </div>
+              </a>
+      )
+    })
+    return out
+  }
+
   return (
     <div className="app-container">
       <LoginModal isOpen={isLoginModalOpen} onClose={() => setIsLoginModalOpen(false)} />
@@ -356,6 +422,11 @@ function Dashboard() {
                 <User size={16} /> Giriş Yap
               </button>
             )}
+            {lastUpdated && (
+              <span className="last-updated-note" title="Son başarılı güncelleme">
+                Güncelleme {lastUpdated.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            )}
             <button className="refresh-btn glow-effect" onClick={() => fetchData(false)} disabled={loading}>
               <RefreshCw className={loading ? "spin" : ""} size={18} />
               <span className="hide-mobile">Yenile</span>
@@ -400,26 +471,26 @@ function Dashboard() {
                       {['USD_TRY', 'EUR_TRY', 'GOLD', 'BTC'].includes(item.symbol) && <button type="button" onClick={() => openPortfolioEditor(item.symbol, displaySymbol)} title="Varlığı Düzenle" aria-label={displaySymbol + ' miktarını düzenle'} style={{ background: 'transparent', border: 'none', color: '#60a5fa', cursor: 'pointer', padding: '0.3rem' }}><Edit2 size={18} /></button>}
                       <button
                         type="button"
-                        onClick={() => {
-                          if (pendingDelete === item.symbol) {
-                            setPendingDelete(null)
-                            removeFromPortfolio(item.symbol)
-                          } else {
-                            setPendingDelete(item.symbol)
-                          }
-                        }}
-                        onBlur={() => setPendingDelete(prev => (prev === item.symbol ? null : prev))}
-                        title={pendingDelete === item.symbol ? 'Silmeyi onayla' : 'Varlığı Sil'}
-                        aria-label={pendingDelete === item.symbol ? displaySymbol + ' silmeyi onayla' : displaySymbol + ' varlığını portföyden sil'}
-                        style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', borderRadius: '6px', border: 'none', cursor: 'pointer', padding: '0.2rem 0.3rem', transition: 'color 0.2s, background 0.2s',
-                          background: pendingDelete === item.symbol ? 'rgba(239,68,68,0.15)' : 'transparent', color: pendingDelete === item.symbol ? '#ef4444' : '#64748b' }}
+                        onClick={() => setPendingDelete(prev => (prev === item.symbol ? null : item.symbol))}
+                        title="Varlığı Sil"
+                        aria-label={displaySymbol + ' varlığını portföyden sil'}
+                        aria-expanded={pendingDelete === item.symbol}
+                        style={{ background: 'transparent', border: 'none', color: pendingDelete === item.symbol ? '#ef4444' : '#64748b', cursor: 'pointer', padding: '0.2rem', transition: 'color 0.2s' }}
                         onMouseEnter={(e) => { e.currentTarget.style.color = '#ef4444'; }}
                         onMouseLeave={(e) => { e.currentTarget.style.color = pendingDelete === item.symbol ? '#ef4444' : '#64748b'; }}
                       >
                         <Trash2 size={16} />
-                        {pendingDelete === item.symbol && <span style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}>Emin misin?</span>}
                       </button></div>
                     </div>
+                    {pendingDelete === item.symbol && (
+                      <div role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', padding: '0.5rem 0.6rem', borderRadius: '8px', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)' }}>
+                        <span style={{ fontSize: '0.8rem', color: '#fca5a5' }}>Portföyden silinsin mi?</span>
+                        <span style={{ display: 'flex', gap: '0.4rem' }}>
+                          <button type="button" onClick={() => setPendingDelete(null)} style={{ padding: '0.25rem 0.6rem', borderRadius: '6px', background: 'transparent', border: '1px solid rgba(255,255,255,0.2)', color: '#cbd5e1', cursor: 'pointer', fontSize: '0.8rem' }}>Vazgeç</button>
+                          <button type="button" onClick={() => { setPendingDelete(null); removeFromPortfolio(item.symbol) }} style={{ padding: '0.25rem 0.6rem', borderRadius: '6px', background: 'rgba(239,68,68,0.25)', border: '1px solid rgba(239,68,68,0.5)', color: '#fecaca', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600 }}>Sil</button>
+                        </span>
+                      </div>
+                    )}
                     <div>
                       <h4 style={{ margin: '0.5rem 0 0 0', color: '#fff', fontSize: '1.4rem', fontWeight: '700' }}>
                         {formatDecimal(item.amount, 0, item.symbol === 'BTC' ? 8 : isGold ? 6 : 2)}
@@ -460,7 +531,15 @@ function Dashboard() {
         )}
 
         {/* Market Ticker Section */}
-        <div className="market-ticker glass-panel">
+        <div className="market-ticker glass-panel" aria-busy={!market}>
+          {!market && Array.from({ length: 6 }).map((_, index) => (
+            <div className="ticker-item skeleton-ticker" key={`ticker-skeleton-${index}`} aria-hidden="true">
+              <div style={{ width: '100%' }}>
+                <div className="skeleton skeleton-line short" />
+                <div className="skeleton skeleton-line" style={{ marginBottom: 0 }} />
+              </div>
+            </div>
+          ))}
           {renderTicker("USD_TRY", <DollarSign size={24} color="#4ade80" className="drop-shadow-green"/>, "USD/TRY", "₺", "GENERAL")}
               {renderTicker("EUR_TRY", <Euro size={24} color="#60a5fa" />, "EUR/TRY", "₺", "GENERAL")}
           {renderTicker("GOLD", <Coins size={24} color="#fbbf24" style={{filter: 'drop-shadow(0 0 8px rgba(251, 191, 36, 0.4))'}}/>, "Altın (ONS)", "$", "GENERAL")}
@@ -545,44 +624,27 @@ function Dashboard() {
 
         <div className="news-grid">
           {loading && news.length === 0 ? (
-            <div className="loading-state">
-              <Activity className="spin" size={48} color="#00ffcc" />
-              <p>Yapay Zeka verileri derliyor, lütfen bekleyin...</p>
-            </div>
+            <>
+              <div className="skeleton-note" role="status">
+                <Activity className="spin" size={16} color="#00ffcc" />
+                Yapay Zeka verileri derliyor, lütfen bekleyin...
+              </div>
+              {Array.from({ length: 6 }).map((_, index) => (
+                <div className="news-card glass-panel skeleton-card" key={`news-skeleton-${index}`} aria-hidden="true">
+                  <div className="skeleton skeleton-line short" />
+                  <div className="skeleton skeleton-line" />
+                  <div className="skeleton skeleton-line" />
+                  <div className="skeleton skeleton-line short" />
+                </div>
+              ))}
+            </>
           ) : news.length === 0 ? (
-            <div className="loading-state">
+            <div className="loading-state" style={{ color: '#94a3b8', borderColor: 'rgba(255,255,255,0.12)' }}>
+              <Inbox size={32} />
               <p>{showWatchlistOnly && watchlists.length === 0 ? "Takip listeniz boş. Yukarıdan varlıkları takibe alabilirsiniz." : "Bu filtrelere uygun haber bulunamadı."}</p>
             </div>
           ) : (
-            news.map((item) => (
-              <a href={safeNewsUrl(item.url)} target="_blank" rel="noopener noreferrer" key={item.id} className={`news-card glass-panel border-${item.sentiment_label}`}>
-                <div className="news-meta">
-                  <span className="source-tag">{item.source.toUpperCase()}</span>
-                  <span className="time-tag" title={new Date(item.published_at).toLocaleString('tr-TR')}>{formatNewsTime(item.published_at)}</span>
-                  {user && (
-                    <button
-                      className={`watchlist-btn ${isWatched(item.asset_type) ? 'active' : ''}`}
-                      onClick={(e) => handleWatchlistToggle(e, item.asset_type)}
-                      style={{ marginLeft: 'auto' }}
-                      aria-label={isWatched(item.asset_type) ? 'Bu kategoriyi takipten çıkar' : 'Bu kategoriyi takibe al'}
-                      aria-pressed={isWatched(item.asset_type)}
-                    >
-                      {isWatched(item.asset_type) ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
-                    </button>
-                  )}
-                </div>
-                <h3 className="news-title">{item.title}</h3>
-                <div className="news-footer">
-                  <span className={`sentiment-badge bg-${item.sentiment_label}`}>
-                    {item.sentiment_label === 'positive' && <TrendingUp size={14}/>}
-                    {item.sentiment_label === 'negative' && <TrendingDown size={14}/>}
-                    {item.sentiment_label === 'neutral' && <Minus size={14}/>}
-                    {sentimentText(item.sentiment_label)}
-                  </span>
-                  <span className="score-text">AI Güven Skoru: <span className="font-bold">%{formatDecimal(item.sentiment_score * 100, 1)}</span></span>
-                </div>
-              </a>
-            ))
+            renderNews()
           )}
         </div>
 
