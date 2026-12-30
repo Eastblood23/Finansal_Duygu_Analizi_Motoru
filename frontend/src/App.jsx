@@ -7,6 +7,7 @@ import ChangePasswordModal from './components/ChangePasswordModal'
 import CorrelationChart from './components/CorrelationChart'
 import ChatbotWidget from './components/ChatbotWidget'
 import PortfolioModal from './components/PortfolioModal'
+import { formatDecimal } from './utils/format'
 
 // News links come from external feeds: never render other schemes such as javascript:.
 const safeNewsUrl = (value) => {
@@ -44,6 +45,7 @@ function Dashboard() {
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false)
   const [authNotice, setAuthNotice] = useState('')
   const [portfolioModalData, setPortfolioModalData] = useState(null)
+  const [pendingDelete, setPendingDelete] = useState(null)
   const { portfolioReport, portfolio, removeFromPortfolio } = useContext(AuthContext)
 
   // Filters and Pagination
@@ -56,6 +58,13 @@ function Dashboard() {
   useEffect(() => {
     if (user) setAuthNotice('')
   }, [user])
+
+  // Silme onayı beklerken birkaç saniye sonra kendiliğinden geri alınır.
+  useEffect(() => {
+    if (!pendingDelete) return undefined
+    const timer = setTimeout(() => setPendingDelete(null), 4000)
+    return () => clearTimeout(timer)
+  }, [pendingDelete])
 
   const fetchData = async (isLoadMore = false, isPoll = false) => {
     if (isLoadMore) setLoadingMore(true)
@@ -240,8 +249,8 @@ function Dashboard() {
     const isUp = data.is_up;
     const colorClass = !hasChange ? "text-blue-400" : isUp ? "text-green-400 glow-text-green" : "text-red-400 glow-text-red";
     const Arrow = isUp ? "▲" : "▼";
-    const formattedPrice = Number(data.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const formattedPct = Math.abs(data.change_pct).toFixed(2);
+    const formattedPrice = formatDecimal(data.price);
+    const formattedPct = formatDecimal(Math.abs(data.change_pct));
 
     const chartData = data.history ? data.history.map((val, idx) => ({
       value: typeof val === 'object' && val !== null ? val.price : val,
@@ -364,7 +373,7 @@ function Dashboard() {
                 <p style={{ color: '#94a3b8', fontSize: '0.85rem', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '1.5px', fontWeight: '600' }}>Toplam Varlığım</p>
                 <h2 className="portfolio-total" style={{ fontSize: '3rem', color: '#fff', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', textShadow: '0 0 20px rgba(96, 165, 250, 0.3)' }}>
                   <DollarSign size={40} color="#60a5fa" />
-                  {portfolioReport.total_value_usd != null ? portfolioReport.total_value_usd.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) : 'Hesaplanamadı'}
+                  {portfolioReport.total_value_usd != null ? formatDecimal(portfolioReport.total_value_usd) : 'Hesaplanamadı'}
                 </h2>
                 <p style={{ color: '#4ade80', fontSize: '1.1rem', margin: '0.5rem 0 0 0', fontWeight: '500', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
                   <span style={{opacity: 0.8}}>~ ₺</span>{portfolioReport.total_value_try != null ? portfolioReport.total_value_try.toLocaleString('tr-TR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) : 'Hesaplanamadı'}
@@ -390,30 +399,41 @@ function Dashboard() {
                       <div style={{ display: 'flex', gap: '0.5rem' }}>
                       {['USD_TRY', 'EUR_TRY', 'GOLD', 'BTC'].includes(item.symbol) && <button type="button" onClick={() => openPortfolioEditor(item.symbol, displaySymbol)} title="Varlığı Düzenle" aria-label={displaySymbol + ' miktarını düzenle'} style={{ background: 'transparent', border: 'none', color: '#60a5fa', cursor: 'pointer', padding: '0.3rem' }}><Edit2 size={18} /></button>}
                       <button
-                        onClick={() => removeFromPortfolio(item.symbol)}
-                        title="Varlığı Sil"
-                        aria-label={displaySymbol + ' varlığını portföyden sil'}
-                        style={{ background: 'transparent', border: 'none', color: '#64748b', cursor: 'pointer', padding: '0.2rem', transition: 'color 0.2s' }}
+                        type="button"
+                        onClick={() => {
+                          if (pendingDelete === item.symbol) {
+                            setPendingDelete(null)
+                            removeFromPortfolio(item.symbol)
+                          } else {
+                            setPendingDelete(item.symbol)
+                          }
+                        }}
+                        onBlur={() => setPendingDelete(prev => (prev === item.symbol ? null : prev))}
+                        title={pendingDelete === item.symbol ? 'Silmeyi onayla' : 'Varlığı Sil'}
+                        aria-label={pendingDelete === item.symbol ? displaySymbol + ' silmeyi onayla' : displaySymbol + ' varlığını portföyden sil'}
+                        style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', borderRadius: '6px', border: 'none', cursor: 'pointer', padding: '0.2rem 0.3rem', transition: 'color 0.2s, background 0.2s',
+                          background: pendingDelete === item.symbol ? 'rgba(239,68,68,0.15)' : 'transparent', color: pendingDelete === item.symbol ? '#ef4444' : '#64748b' }}
                         onMouseEnter={(e) => { e.currentTarget.style.color = '#ef4444'; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.color = '#64748b'; }}
+                        onMouseLeave={(e) => { e.currentTarget.style.color = pendingDelete === item.symbol ? '#ef4444' : '#64748b'; }}
                       >
                         <Trash2 size={16} />
+                        {pendingDelete === item.symbol && <span style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}>Emin misin?</span>}
                       </button></div>
                     </div>
                     <div>
                       <h4 style={{ margin: '0.5rem 0 0 0', color: '#fff', fontSize: '1.4rem', fontWeight: '700' }}>
-                        {item.amount.toLocaleString('en-US', {maximumFractionDigits: item.symbol === 'BTC' ? 8 : isGold ? 6 : 2})}
+                        {formatDecimal(item.amount, 0, item.symbol === 'BTC' ? 8 : isGold ? 6 : 2)}
                         <span style={{fontSize: '0.8rem', color: '#94a3b8', fontWeight: 'normal', marginLeft: '4px'}}>{{ GOLD: 'ONS', USD_TRY: 'USD', EUR_TRY: 'EUR', BTC: 'BTC' }[item.symbol] || ''}</span>
                       </h4>
                       {isGold && (
                         <p style={{ margin: '0.2rem 0 0 0', color: '#fbbf24', fontSize: '0.8rem' }}>
-                          ~ {(item.amount * 31.1034768).toLocaleString('en-US', {maximumFractionDigits: 2})} Gram
+                          ~ {formatDecimal(item.amount * 31.1034768, 0, 2)} Gram
                         </p>
                       )}
                     </div>
                     <div style={{ marginTop: 'auto', paddingTop: '0.75rem', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
                       <p style={{ margin: 0, color: '#4ade80', fontSize: '1rem', fontWeight: '600' }}>
-                        {item.value != null ? `$${item.value.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : item.valuation_status === 'unsupported_asset' ? 'Değerleme desteklenmiyor' : 'Fiyat alınamadı'}
+                        {item.value != null ? `$${formatDecimal(item.value)}` : item.valuation_status === 'unsupported_asset' ? 'Değerleme desteklenmiyor' : 'Fiyat alınamadı'}
                       </p>
                       {item.value_try != null && (
                         <p style={{ margin: 0, color: '#94a3b8', fontSize: '0.85rem' }}>
@@ -559,7 +579,7 @@ function Dashboard() {
                     {item.sentiment_label === 'neutral' && <Minus size={14}/>}
                     {sentimentText(item.sentiment_label)}
                   </span>
-                  <span className="score-text">AI Güven Skoru: <span className="font-bold">%{(item.sentiment_score * 100).toFixed(1)}</span></span>
+                  <span className="score-text">AI Güven Skoru: <span className="font-bold">%{formatDecimal(item.sentiment_score * 100, 1)}</span></span>
                 </div>
               </a>
             ))

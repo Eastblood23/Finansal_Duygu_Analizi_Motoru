@@ -787,8 +787,8 @@ body {
   .risk-report > div { min-width: 0; }
   .risk-report h4 { line-height: 1.4; }
   .risk-report p { font-size: 0.875rem !important; overflow-wrap: anywhere; }
-  .market-ticker { display: grid; grid-template-columns: minmax(0, 1fr); padding: 10px; gap: 10px; overflow: visible; }
-  .ticker-item { min-width: 0; width: 100%; padding: 12px; }
+  .market-ticker { display: flex; padding: 10px; gap: 10px; overflow-x: auto; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+  .ticker-item { flex: 0 0 min(260px, 78vw); min-width: 0; width: auto; padding: 12px; scroll-snap-align: start; }
   .ticker-content-wrapper { min-width: 0; gap: 8px; }
   .ticker-content-wrapper > svg { flex-shrink: 0; width: 20px; }
   .ticker-info { min-width: 0; flex: 1; }
