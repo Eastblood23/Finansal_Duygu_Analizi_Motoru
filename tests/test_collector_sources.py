@@ -32,5 +32,20 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn('Market summary', items[0]['content'])
 
 
+class LowSignalTitleTests(unittest.TestCase):
+    def test_retail_clickbait_is_filtered_but_market_news_is_kept(self):
+        with patch.dict(sys.modules, {'app.services.nlp_service': SimpleNamespace(analyze_sentiment=None)}):
+            from app.services.collector_service import is_low_signal_title
+        for title in ["Prediction: A $1,000 Investment in AMD Stock Will Be Worth This Much",
+                      "Should You Buy Boeing Stock Now Or Wait?",
+                      "If You Invest $1,000 in VOO Today, Here's What History Says",
+                      "If You Have $100 a Month to Invest, Here's the No. 1 ETF"]:
+            self.assertTrue(is_low_signal_title(title), title)
+        for title in ["Stock Market Today, Dec. 29: Nasdaq Slides as Micron Leads Tech Sell-Off",
+                      "Fed minutes, AI financing and cyberattacks - what's moving markets",
+                      "Why Micron Stock Keeps Falling", "", None]:
+            self.assertFalse(is_low_signal_title(title), title)
+
+
 if __name__ == '__main__':
     unittest.main()

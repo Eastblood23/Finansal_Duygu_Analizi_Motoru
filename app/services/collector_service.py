@@ -4,6 +4,7 @@ import httpx
 from datetime import datetime
 from time import mktime
 from urllib.parse import urlsplit
+import re
 import feedparser
 from bs4 import BeautifulSoup
 
@@ -29,6 +30,17 @@ def is_web_url(url):
     except ValueError:
         return False
     return parts.scheme in ("http", "https") and bool(parts.netloc)
+
+# Piyasa haberi olmayan, bireysel yatırımcıya yönelik tahmin/reklam başlıkları
+# FinBERT skorunu gürültüyle doldurduğu için Yahoo akışından elenir.
+LOW_SIGNAL_TITLE = re.compile(
+    r"^\s*(prediction\s*:|should you (buy|sell)|if you (invest|have)|here'?s (how much|why you)"
+    r"|\$[\d,]+ (invested|investment)|\d+ (stocks|etfs?) (to|you).*(buy|own))",
+    re.IGNORECASE,
+)
+
+def is_low_signal_title(title):
+    return bool(LOW_SIGNAL_TITLE.search(title or ""))
 
 async def fetch_finnhub_news():
     """Finnhub API üzerinden genel piyasa haberlerini çeker"""
@@ -72,7 +84,8 @@ async def fetch_yahoo_finance_rss():
             response.raise_for_status()
         feed = await asyncio.to_thread(feedparser.parse, response.content)
         results = []
-        for entry in feed.entries[:15]:
+        entries = [e for e in feed.entries if not is_low_signal_title(e.get('title'))]
+        for entry in entries[:15]:
             title = entry.title
             summary = clean_html(entry.get('summary', ''))
             link = entry.link
