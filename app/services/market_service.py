@@ -33,13 +33,6 @@ async def fetch_ticker_data(symbol_key: str, yahoo_symbol: str) -> dict:
         price = meta.get("regularMarketPrice", 0.0)
         if not isinstance(price, (int, float)) or not math.isfinite(price) or price <= 0:
             raise ValueError("Invalid market price")
-        prev_close = meta.get("previousClose") or meta.get("regularMarketPreviousClose")
-        if not isinstance(prev_close, (int, float)) or not math.isfinite(prev_close) or prev_close <= 0:
-            prev_close = None
-        
-        # Değişim yüzdesi
-        change_pct = ((price - prev_close) / prev_close) * 100 if prev_close else None
-        
         # Son 30 günün kapanış fiyatları (grafik için)
         history = []
         try:
@@ -51,7 +44,18 @@ async def fetch_ticker_data(symbol_key: str, yahoo_symbol: str) -> dict:
                     history.append({"timestamp": t, "price": c})
         except (KeyError, IndexError, TypeError):
             pass
-            
+
+        prev_close = meta.get("previousClose") or meta.get("regularMarketPreviousClose")
+        if not isinstance(prev_close, (int, float)) or not math.isfinite(prev_close) or prev_close <= 0:
+            prev_close = None
+        if prev_close is None and len(history) >= 2:
+            # Yahoo bu alanı artık göndermiyor; bir önceki günlük kapanışı geçmişten al.
+            # meta.chartPreviousClose kullanılmaz: o, aralığın başındaki (30 gün önceki) değerdir.
+            prev_close = history[-2]["price"]
+
+        # Değişim yüzdesi
+        change_pct = ((price - prev_close) / prev_close) * 100 if prev_close else None
+
         return {
             "symbol": symbol_key,
             "price": price,
