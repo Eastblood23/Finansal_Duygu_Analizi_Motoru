@@ -9,7 +9,7 @@ flowchart LR
     subgraph Kaynaklar
         F[Finnhub]
         Y[Yahoo Finance RSS]
-        C[CoinDesk RSS]
+        C[Cointelegraph ve Decrypt RSS]
     end
     F --> W
     Y --> W
@@ -114,13 +114,13 @@ Tüm ayarlar `.env` dosyasından okunur. Bu dosya Git'e eklenmez; **içindeki de
 | `SMTP_USERNAME`, `SMTP_FROM_EMAIL` | Kendi gönderici adresiniz (örnek dosyadaki adresi değiştirin). |
 | `SMTP_PASSWORD` | Gmail kullanıyorsanız normal şifreniz değil, Google **uygulama şifresi**. |
 
-Ayrıntılar: [docs/EMAIL_VERIFICATION.md](EMAIL_VERIFICATION.md)
+Ayrıntılar: [E-posta doğrulama belgesi](EMAIL_VERIFICATION.md)
 
 ### İsteğe bağlı
 
 | Değişken | Boş bırakılırsa |
 | --- | --- |
-| `FINNHUB_API_KEY` | Finnhub atlanır; Yahoo ve CoinDesk haberleri toplanmaya devam eder. |
+| `FINNHUB_API_KEY` | Finnhub atlanır; Yahoo, Cointelegraph ve Decrypt haberleri toplanmaya devam eder. |
 | `GEMINI_API_KEY` | Sohbet asistanı kullanılamaz. |
 | `GEMINI_MODEL` | Varsayılan model kullanılır. |
 | `UPDATE_INTERVAL_MINUTES` | Haberler 15 dakikada bir toplanır. |

@@ -1,6 +1,7 @@
 # Oracle pilotu ve Coolify dagitimi
 
-Bu belge dagitim hazirligidir; uygulamanin yayina alindigi anlamina gelmez.
+Uygulama yayindadir: https://finansduygu.duckdns.org/ (HTTPS; 31 Aralik 2026 tarihinde kontrol edildi).
+Bu belge dagitimin nasil kuruldugunu anlatir.
 Yerel `docker-compose.yml` korunur. Canlida **yalnizca** kokteki
 `docker-compose.coolify.yml` kullanilir; iki dosya birlestirilmez.
 
@@ -9,7 +10,8 @@ Yerel `docker-compose.yml` korunur. Canlida **yalnizca** kokteki
 - Frankfurt, AD 3; A1.Flex, 2 OCPU, 12 GB RAM, 100 GB / 10 VPU disk.
 - Ubuntu 24.04 Minimal aarch64; guncelleme ve yeniden baslatma kontrol edildi.
 - Docker 29.9.3 ve Compose 5.7.1; ARM hello-world testi gecti.
-- Coolify 4.7.5, `ubuntu` SSH kullanicisi, ayri Coolify anahtari; panel SSH tuneliyle aciliyor.
+- Coolify 4.7.5, `ubuntu` SSH kullanicisi, ayri Coolify anahtari; panel Tailscale agi uzerinden aciliyor
+  (bilgisayarda Tailscale acikken sunucunun Tailscale adresi, port 8000). Adres repoya yazilmaz.
 - Root ve parola ile SSH kapali. Oracle SSH girisi yoneticinin mevcut IP/32 adresiyle sinirli.
 - Traefik panelde Running, sunucu Ready. Bu durum uygulama HTTPS testinin yerine gecmez.
 - Docker adres havuzu `172.20.0.0/16`; Coolify otomatik guncellemesi kapali.
@@ -50,7 +52,7 @@ yeni build surumleri kaydedilmeli ve kontrol edilmeli.
    - `POSTGRES_PASSWORD`: yeni, guclu parola. Mevcut volume'de bu alani degistirmek PostgreSQL parolasini degistirmez.
 7. Varsayilan `POSTGRES_USER=finans_user`, `POSTGRES_DB=finans_db`, `UPDATE_INTERVAL_MINUTES=15` korunabilir.
 8. `GEMINI_API_KEY` ve `FINNHUB_API_KEY` istege baglidir. Bosken Gemini sohbeti kullanilamaz,
-   Finnhub atlanir; Yahoo/CoinDesk worker tarafinda denenir. Ucretsiz kota/ticari kullanim haklari ayri kontrol edilir.
+   Finnhub atlanir; Yahoo/Cointelegraph/Decrypt worker tarafinda denenir. Ucretsiz kota/ticari kullanim haklari ayri kontrol edilir.
 9. Sirlar frontend build degiskenlerine eklenmez. Dummy degerlerle canli yayin yapilmaz.
 
 ## Proxy guven siniri
@@ -64,7 +66,7 @@ Bu ayni sunucudaki Docker aglarini guvenilir kabul eder; ilgisiz/guvenilmeyen ki
 guven siniri daraltilmalidir. Cloudflare veya baska bir on proxy eklenmesi ayrica tasarlanir.
 Yalnizca SQL/Redis onbelleklerini dogrulamak IP bazli istek sinirlarinin dogrulandigi anlamina gelmez.
 
-## Veri tasima ve yayin oncesi kalanlar
+## Veri tasima ve yayin oncesi notlari (ilk kurulumdan)
 
 - Ilk kurulumda yeni volume bos veritabani olusturur; yerel kullanicilar otomatik tasinmaz.
 - Restore sirasinda worker ve uygulama yazmalari durdurulmali, hedef DB ve volume kimligi dogrulanmali.
@@ -72,8 +74,7 @@ Yalnizca SQL/Redis onbelleklerini dogrulamak IP bazli istek sinirlarinin dogrula
   Linux yedekleme/zamanlama, sifreli sunucu disi kopya ve gercek geri yukleme testi henuz kurulacak.
 - `docker compose down -v`, Coolify volume silme ve kaynak yeniden yaratma veri kaybina neden olabilir.
 - Once hedefte geri yukleme ve 5 kullanici/portfoy/takip sayilari kontrol edilir; sonra worker baslatilir.
-- Alan adi/ucretsiz DNS secimi ve HTTPS henuz tamamlanmadi. Traefik'in Oracle'dan 80/443 erisimi,
-  isletim sistemi kurallari ve sertifika dogrulamasi ayrica yapilacak. DB/Redis/API portlari acilmaz.
+- Alan adi (DuckDNS) ve HTTPS tamamlandi. DB/Redis/API portlari acilmaz.
 - Tam uygulama ve frontend ARM testi, kimlik dogrulama/portfoy smoke testi, iki istemci IP testi,
   HTTPS testi, bildirim kanali, dis yedek, Coolify `.env` guvenli yedegi ve rollback plani tamamlanmadan
   genel kullanima acilmaz. Coolify panelinin hazir olmasi bu adimlarin tamamlandigi anlamina gelmez.

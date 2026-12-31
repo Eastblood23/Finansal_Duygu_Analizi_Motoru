@@ -27,7 +27,7 @@ Kısacası piyasanın **havasını** ve **fiyatını** tek bakışta görmenizi 
 
 ## Nasıl çalışır?
 
-1. Site yaklaşık 15 dakikada bir Finnhub, Yahoo Finance ve CoinDesk kaynaklarından yeni haberleri toplar.
+1. Site yaklaşık 15 dakikada bir Finnhub, Yahoo Finance, Cointelegraph ve Decrypt kaynaklarından yeni haberleri toplar.
 2. Finans metinleri için eğitilmiş bir yapay zekâ (FinBERT) her haberi okur ve tonuna göre etiketler.
 3. Yapay zekâ kendi kararından en az %70 emin değilse haber **Nötr** sayılır.
 4. Fiyatlar Yahoo Finance'ten alınır.
